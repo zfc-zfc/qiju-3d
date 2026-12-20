@@ -1,7 +1,10 @@
+import {vert,frag,palette,surfaceArray} from "./finish.js"
 import * as T from "three"
 import { unzlibSync } from "fflate"
 const $=id=>document.getElementById(id), pi=Math.PI
 const icons={
+ sun:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+ moon:"M20.7 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 10.9 10.9Z",
  cube:"M12 2 2.8 7v10L12 22l9.2-5V7ZM3 7l9 5 9-5m-9 5v10",
  layers:"M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5",
  plan:"M3 3h18v18H3zM3 11h5m4 0h2m0-8v12m0 4v2",
@@ -20,16 +23,42 @@ document.querySelectorAll('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegi
 const pics=['入户看客厅','客厅回望玄关','电视墙','沙发区','餐厅','厨房','冰箱与水槽','主卧','主卧衣柜','次卧','次卧衣柜','书房','卫生间','洗衣阳台','走廊']
 const rooms=[['客厅',3,.36,3.23],['餐厅',4,.23,1.15],['主卧',7,-5.9,3.33],['次卧',9,-2.93,3.21],['书房',11,-6.17,-.72],['厨房',5,-1.82,-1.99],['卫生间',12,-3.25,-.34],['阳台',13,.2,5.55]]
 const store={},canvas=$('viewer'),gallery=$('gallery'),help=$('help')
-let cur=0,swipe
+let cur=0,swipe,dayPart='d',requestID=0
+const evening={value:0}, version=__REVISION__
+const source=key=>store[key]||'./'+key+'?v='+version
+function setLight(id){
+ if(dayPart===id)return
+ dayPart=id;evening.value=Number(id==='n')
+ document.body.classList.toggle('night',!!evening.value)
+ for(const btn of document.querySelectorAll('[data-time]'))btn.setAttribute('aria-pressed',btn.dataset.time===id)
+ for(const [k,[,i]] of rooms.entries())$('rooms').children[k].firstChild.src=store['s'+id+(i+1)+'.webp']
+ if(viewer)refresh()
+ if(gallery.open)show(cur)
+}
+const photoPath=(id,i)=>source('rooms/'+id+(i+1)+'.webp')
 function show(i){
  cur=(i+pics.length)%pics.length
- $('photo').src=store[cur+'.webp'];$('photo').alt=pics[cur];$('caption').textContent=pics[cur]
+ const req=++requestID,pic=$('photo'),next=new Image()
+ if(!gallery.open)pic.removeAttribute('src')
+ pic.classList.add('busy')
+ $('caption').textContent=pics[cur]
+ next.onload=()=>{
+  if(req!==requestID)return
+  pic.src=next.src;pic.alt=pics[cur];pic.classList.remove('busy')
+  if(!navigator.connection?.saveData){
+   const warm=new Image();warm.src=photoPath(dayPart==='d'?'n':'d',cur)
+  }
+ }
+ next.onerror=()=>{if(req===requestID){pic.removeAttribute('src');pic.alt='';$('caption').textContent='未加载，点此重试';$('caption').onclick=()=>show(cur)}}
+ $('caption').onclick=null
+ next.src=photoPath(dayPart,cur)
  $('count').textContent=String(cur+1).padStart(2,'0')+' / '+pics.length
  if(!gallery.open){spin(false);gallery.showModal()}
 }
 function images(){
+ for(const b of document.querySelectorAll('[data-time]'))b.onclick=()=>setLight(b.dataset.time)
  for(const [r,i] of rooms){
-  const b=document.createElement('button');b.innerHTML='<img draggable="false" alt="" src="'+store['s'+i+'.webp']+'"><span>'+r+'</span>';b.onclick=()=>show(i);$('rooms').append(b)
+  const b=document.createElement('button');b.innerHTML='<img draggable="false" alt="" src="'+store['sd'+(i+1)+'.webp']+'"><span>'+r+'</span>';b.onclick=()=>show(i);$('rooms').append(b)
  }
  $('prev').onclick=()=>show(cur-1);$('next').onclick=()=>show(cur+1)
  gallery.ontouchstart=e=>swipe=e.touches.length===1?e.touches[0]:null
@@ -42,47 +71,8 @@ function images(){
  document.onfullscreenchange=()=>{$('screen').innerHTML=icon(document.fullscreenElement?'shrink':'expand')}
  $('rail').onwheel=e=>{if($('rail').scrollWidth>innerWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){$('rail').scrollLeft+=e.deltaY;e.preventDefault()}}
 }
-const vert=`
-attribute vec4 tint;
-attribute float occ;
-varying vec2 vMap;
-varying vec3 P,N;
-varying vec4 tone;
-varying float shade;
-void main(){
- P=position;N=normal;vMap=uv;tone=tint;shade=occ;
- gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-}`
-const frag=`
-varying vec2 vMap;
-varying vec3 P,N;
-varying vec4 tone;
-varying float shade;
-uniform sampler2D atlas;
-uniform vec2 dim;
-uniform float opacity;
-float hash(vec2 p){vec3 u=fract(vec3(p.xyx)*vec3(.1347,.1942,.1835));u+=dot(u,u.yzx+19.19);return fract((u.x+u.y)*u.z);}
-float noise(vec2 p){vec2 q=floor(p),c=fract(p);c=c*c*(3.-2.*c);return mix(mix(hash(q),hash(q+vec2(1,0)),c.x),mix(hash(q+vec2(0,1)),hash(q+vec2(1,1)),c.x),c.y);}
-void main(){
- vec3 n=normalize(N);
- float ao=(vMap.x>0.)?texture2D(atlas,vMap/dim).r:shade;
- float direct=dot(n,normalize(vec3(-.56,-.4,1.)));
- float lit=.91+.096*direct+.055*n.z;
- vec3 c=tone.rgb/255.;
- float a=tone.a;
- if(a>0.5&&a<2.5){
-   vec2 q=(a>1.5)?vec2(P.z,P.x+P.y):vec2(P.x+.23*P.z,P.y+P.z);
-   float wood=noise(q*vec2(3.,110.))+noise(q*vec2(1.,25.));
-   c*=.964+.036*wood;
- }
- if(a>2.5&&a<3.5)c*=.971+.05*hash(floor(P.xy*430.+P.z*290.));
- float aoSoft=mix(.24,1.,pow(ao,1.45));
- vec3 outCol=c*lit*vec3(1.015,1.,.987)*aoSoft+vec3(.024,.02,.016);
- if(opacity<1.)outCol=mix(c,vec3(.7,.76,.77),.12);
- gl_FragColor=vec4(outCol,opacity);
-}`
 const model=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.01,84),V=T.Vector3
-let renderer,lightmap,parts=[],markers=[],mode=0,mark=false,auto=false,tween,raf=0,last=0,viewer=false
+let renderer,maps,surfaces,parts=[],markers=[],mode=0,mark=false,auto=false,tween,raf=0,last=0,viewer=false
 function decode(file){
  let b=unzlibSync(store[file]),pos=0
  function get(C,n){const v=new C(b.buffer.slice(pos,pos+n*C.BYTES_PER_ELEMENT));pos+=v.byteLength;return v}
@@ -98,19 +88,21 @@ function decode(file){
   }
   return new T.BufferAttribute(res,dim)
  }
+ const paletteMap=palette(meta.materials)
  for(let [id,n,count] of meta.groups){
   let g=new T.BufferGeometry()
   g.setAttribute('position',read(Int16Array,n,3,4000))
   g.setAttribute('normal',read(Int8Array,n,3,125))
   g.setAttribute('uv',read(Int16Array,n,2,8))
   g.setAttribute('tint',read(Uint8Array,n,4,1))
-  g.setAttribute('occ',new T.Uint8BufferAttribute(get(Uint8Array,n),1,true))
+  g.setAttribute('occ',read(Uint8Array,n,3,255))
   let indices=get(Uint32Array,count)
   for(let i=1;i<count;i++)indices[i]+=indices[i-1]
   g.setIndex(new T.BufferAttribute(indices,1))
   const glass=id%3
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,transparent:!!glass,depthWrite:!glass,uniforms:{
-   atlas:{value:lightmap},dim:{value:new T.Vector2(meta.w,meta.h)},opacity:{value:[1,.15,.44][glass]}
+   occlusionMap:{value:maps[0]},sunMap:{value:maps[1]},lampMap:{value:maps[2]},
+   surfaces:{value:surfaces},paletteMap:{value:paletteMap},eyeDir:{value:normal},evening,dim:{value:new T.Vector2(meta.w,meta.h)},opacity:{value:[1,.15,.44][glass]}
   }})
   mat.forceSinglePass=true
   const mesh=new T.Mesh(g,mat)
@@ -299,11 +291,16 @@ function interaction(){
  window.addEventListener('resize',resize)
  canvas.addEventListener('webglcontextrestored',refresh)
 }
-async function init(){
+async function init(surfaceTask){
  images()
  try{
-  const texture=new Image();texture.src=store['ao.webp'];await texture.decode()
-  lightmap=new T.Texture(texture);lightmap.flipY=false;lightmap.generateMipmaps=false;lightmap.minFilter=T.LinearFilter;lightmap.needsUpdate=true
+  maps=await Promise.all([0,1,2].map(async i=>{
+   const image=new Image();image.src=store['b'+i+'.webp'];await image.decode()
+   const t=new T.Texture(image);t.flipY=false;t.generateMipmaps=false;t.minFilter=T.LinearFilter;t.needsUpdate=true
+   return t
+  }))
+  surfaces=await surfaceTask
+  if(!surfaces)surfaces=await surfaceArray(source('surfaces.webp'))
   renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'})
   decode('full.geo');decode('cut.geo')
   ground();interaction();viewer=true
@@ -311,7 +308,7 @@ async function init(){
  $('stage').hidden=false
  if(viewer){change(0);tween=null;state.target.z=1.09;resize();draw(performance.now())}
  else{
-  for(let el of [canvas,$('tags'),$('modes'),$('note'),document.querySelector('aside')])el.hidden=true
+  for(let el of [canvas,document.querySelector('#stage>.lighting'),$('tags'),$('modes'),$('note'),document.querySelector('aside')])el.hidden=true
   $('fallback').hidden=false;$('fallback').querySelector('img').src=store['overview.webp']
  }
  $('splash').hidden=true
@@ -319,13 +316,14 @@ async function init(){
 
 async function boot(){
  const packed=$('bundle')
- let bytes
+ let bytes,surfaceTask
  if(packed){
   let raw=atob(packed.textContent.trim());bytes=new Uint8Array(raw.length)
   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
   packed.remove()
  }else{
-  let res=await fetch('./space.bin')
+  surfaceTask=surfaceArray(source('surfaces.webp')).catch(()=>null)
+  let res=await fetch(source('space.bin'))
   if(!res.ok)throw Error('model '+res.status)
   bytes=new Uint8Array(await res.arrayBuffer())
  }
@@ -340,7 +338,7 @@ async function boot(){
  if(bytes.length!==at)throw Error('incomplete')
  bytes=null
  $('status').textContent='正在加载家具与光影'
- await init()
+ await init(surfaceTask)
 }
 boot().catch(e=>{console.error(e);$('status').textContent='加载未完成，请点这里重试';$('status').onclick=()=>location.reload()})
 

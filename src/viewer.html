@@ -28,6 +28,10 @@
 <button class="round" id="screen" data-i="expand" aria-label="全屏" title="全屏"></button>
 </div>
 </header>
+<div class="glass lighting" role="group" aria-label="光照">
+<button data-time="d" data-i="sun" aria-pressed="true">日光</button>
+<button data-time="n" data-i="moon" aria-pressed="false">暖灯</button>
+</div>
 <aside>
 <div class="glass vgroup">
 <button class="bare" id="play" data-i="spin" aria-pressed="false" title="自动旋转" aria-label="自动旋转"></button>
@@ -49,11 +53,15 @@
 <dl>
 <dt data-i="hand">查看模型</dt><dd>单指或鼠标左键拖动旋转，双指捏合或滚轮缩放。双指一起移动或鼠标右键拖动可平移。双击家具或地面放大查看。</dd>
 <dt data-i="layers">切换视图</dt><dd>低墙模式将模型从约 1.16 米处剖开。俯视时拖动可以平移，点右侧取景框回到全景。</dd>
+<dt data-i="sun">查看光影</dt><dd>左下角切换日光和暖灯。室内图可在同一机位切换两种光照。</dd>
 <dt data-i="pin">查看房间</dt><dd>点房间标记或下方缩略图看室内渲染，左右滑动翻页。键盘方向键可旋转或翻页，数字 1–3 切换视图。</dd>
-</dl><small>根据手机视频重建，房间比例和尺寸为估算值。</small>
+</dl><small>根据手机视频重建，尺寸和光照为估算值。三维模型使用实时光影，室内图由 Blender 渲染。</small>
 </dialog>
 <dialog id="gallery">
-<div id="gframe"><img id="photo" alt=""><button class="circle close" data-i="close" aria-label="返回模型"></button>
+<div id="gframe"><div class="glass lighting" role="group" aria-label="光照">
+<button data-time="d" data-i="sun" aria-pressed="true">日光</button>
+<button data-time="n" data-i="moon" aria-pressed="false">暖灯</button>
+</div><img id="photo" alt=""><button class="circle close" data-i="close" aria-label="返回模型"></button>
 <button class="circle" id="prev" data-i="prev" aria-label="上一张"></button>
 <button class="circle" id="next" data-i="next" aria-label="下一张"></button>
 <div class="caption"><span id="caption"></span><span id="count"></span></div></div>
